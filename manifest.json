@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Google Maps Location Harvester",
+  "version": "1.1.0",
+  "description": "Monitors a Google Maps shared location tab. Tracks the full-day route, fires desktop notifications, and announces coordinate changes via voice — even when the popup is closed.",
+  "author": "Local Extension",
+
+  "permissions": [
+    "notifications",
+    "tabs",
+    "scripting",
+    "storage",
+    "offscreen"
+  ],
+
+  "host_permissions": [
+    "*://www.google.com/maps/*"
+  ],
+
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["*://www.google.com/maps/*"],
+      "js": ["harvester.js"],
+      "run_at": "document_idle"
+    }
+  ],
+
+  "action": {
+    "default_title": "Maps Location Harvester",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16":  "icons/icon16.png",
+      "48":  "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+
+  "icons": {
+    "16":  "icons/icon16.png",
+    "48":  "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

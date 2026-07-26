@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!--
+  offscreen.html
+  ──────────────────────────────────────────────────────────────────────────────
+  A minimal, invisible page hosted by Chrome's Offscreen Document API.
+  It exists solely to provide a real `window` context where the Web Speech API
+  (window.speechSynthesis) is available — something Service Workers lack.
+
+  Chrome requires a visible or audio-capable page to run SpeechSynthesis.
+  This document is created with reason AUDIO_PLAYBACK which satisfies that
+  requirement without rendering anything visible.
+  ──────────────────────────────────────────────────────────────────────────────
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Offscreen — Voice Synthesis</title>
+</head>
+<body>
+  <script src="offscreen.js"></script>
+</body>
+</html>
