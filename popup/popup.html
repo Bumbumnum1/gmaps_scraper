@@ -1,148 +1,164 @@
 <!DOCTYPE html>
 <!--
-  popup.html — Extension Popup Dashboard
+  popup.html — Extension Popup Dashboard  (v1.4)
   ──────────────────────────────────────────────────────────────────────────────
-  The primary user interface for the Location Harvester extension.
-  Opens when the user clicks the extension toolbar icon.
-
-  Design: Dark glassmorphism, 380×580px fixed dimensions.
-  Font:   Inter (Google Fonts) loaded via @import in popup.css.
+  Design: Responsive split-pane layout with Leaflet Mini-Map integration.
   ──────────────────────────────────────────────────────────────────────────────
 -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=380">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Location Harvester</title>
+  
+  <!-- Leaflet Core CSS -->
+  <link rel="stylesheet" href="leaflet.css">
+  
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
 
+<div class="layout-grid">
+  
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- HEADER                                                                  -->
+  <!-- LEFT PANEL: Dashboard & Controls                                        -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <header class="header">
-    <div class="header__left">
-      <img src="../icons/icon48.png" alt="Icon" class="header__icon" id="header-icon">
-      <div class="header__title-group">
-        <h1 class="header__title">Location Harvester</h1>
-        <span class="header__version">v1.1</span>
+  <div class="layout-panel layout-panel--left">
+    
+    <header class="header">
+      <div class="header__left">
+        <img src="../icons/icon48.png" alt="Icon" class="header__icon" id="header-icon">
+        <div class="header__title-group">
+          <h1 class="header__title">Location Harvester</h1>
+          <span class="header__version">v1.4</span>
+        </div>
+      </div>
+      <div class="header__right">
+        <span class="status-dot" id="status-dot" title="Waiting for Maps tab"></span>
+        <span class="status-label" id="status-label">Idle</span>
+      </div>
+    </header>
+
+    <section class="card card--primary" id="current-position-card" aria-label="Current Position">
+      <div class="card__label">
+        <span class="card__label-icon">📍</span>
+        <span>Current Position</span>
+      </div>
+
+      <div class="target-name-row" id="target-name-row">
+        <span class="target-name__avatar" aria-hidden="true">👤</span>
+        <span class="target-name__text" id="target-name">Waiting for Maps tab…</span>
+      </div>
+
+      <div class="coords-display" id="coords-display">
+        <div class="coords-display__row">
+          <span class="coords-display__value placeholder" id="coord-lat">—</span>
+          <span class="coords-display__dir" id="coord-lat-dir"></span>
+        </div>
+        <div class="coords-display__row">
+          <span class="coords-display__value placeholder" id="coord-lng">—</span>
+          <span class="coords-display__dir" id="coord-lng-dir"></span>
+        </div>
+      </div>
+
+      <div class="coords-meta-row" id="coords-meta-row">
+        <span class="meta-chip" id="meta-last-update" title="When the tracked device last reported its location">
+          <span class="meta-chip__icon">🕐</span>
+          <span id="meta-last-update-text">—</span>
+        </span>
+        <span class="meta-chip meta-chip--battery hidden" id="meta-battery" title="Target device battery level">
+          <span class="meta-chip__icon battery-icon" id="battery-icon">🔋</span>
+          <span id="meta-battery-text">—</span>
+        </span>
+      </div>
+
+      <div class="address-row hidden" id="address-row">
+        <span class="address-row__icon">📌</span>
+        <span class="address-row__text" id="address-text">—</span>
+      </div>
+
+      <div class="coords-display__meta" id="coord-meta-time">
+        <span class="coords-display__time">Detected at: <strong id="coord-time">—</strong></span>
+      </div>
+
+      <a class="btn-maps hidden" id="btn-open-maps" href="#" target="_blank" title="Open this location in Google Maps">
+        <span>🌍</span> Open in Google Maps
+      </a>
+    </section>
+
+    <div class="route-stats hidden" id="route-stats" aria-label="Route Statistics">
+      <div class="route-stats__item">
+        <span class="route-stats__value" id="stat-stops">0</span>
+        <span class="route-stats__label">stops</span>
+      </div>
+      <div class="route-stats__divider"></div>
+      <div class="route-stats__item">
+        <span class="route-stats__value" id="stat-distance">0 m</span>
+        <span class="route-stats__label">distance today</span>
+      </div>
+      <div class="route-stats__divider"></div>
+      <div class="route-stats__item">
+        <span class="route-stats__value" id="stat-duration">—</span>
+        <span class="route-stats__label">tracking since</span>
       </div>
     </div>
-    <div class="header__right">
-      <span class="status-dot" id="status-dot" title="Waiting for Maps tab"></span>
-      <span class="status-label" id="status-label">Idle</span>
-    </div>
-  </header>
 
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- CURRENT POSITION CARD                                                   -->
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <section class="card card--primary" id="current-position-card" aria-label="Current Position">
-    <div class="card__label">
-      <span class="card__label-icon">📍</span>
-      <span>Current Position</span>
-    </div>
-
-    <!-- Shown when no data has arrived yet -->
-    <div class="empty-state" id="empty-state">
-      <div class="empty-state__icon">🗺️</div>
-      <p class="empty-state__text">Open a Google Maps shared<br>location to begin tracking.</p>
+    <div class="controls" role="toolbar" aria-label="Extension Controls">
+      <label class="toggle" id="toggle-voice" title="Toggle voice announcements">
+        <input type="checkbox" id="voice-checkbox" checked>
+        <span class="toggle__track"><span class="toggle__thumb"></span></span>
+        <span class="toggle__label">🔊 Voice</span>
+      </label>
+      <label class="toggle" id="toggle-notif" title="Toggle desktop notifications">
+        <input type="checkbox" id="notif-checkbox" checked>
+        <span class="toggle__track"><span class="toggle__thumb"></span></span>
+        <span class="toggle__label">🔔 Notify</span>
+      </label>
+      <button class="btn-clear" id="btn-clear" title="Clear today's route history" aria-label="Clear route history">
+        🗑 Clear
+      </button>
     </div>
 
-    <!-- Shown once coordinates are available -->
-    <div class="coords-display hidden" id="coords-display">
-      <div class="coords-display__row">
-        <span class="coords-display__value" id="coord-lat">—</span>
-        <span class="coords-display__dir"   id="coord-lat-dir">—</span>
+    <footer class="footer">
+      <div class="footer__top">
+        <span id="footer-status">Monitoring Google Maps tabs…</span>
+        <span class="footer__sep">·</span>
+        <span id="footer-last-update">—</span>
       </div>
-      <div class="coords-display__row">
-        <span class="coords-display__value" id="coord-lng">—</span>
-        <span class="coords-display__dir"   id="coord-lng-dir">—</span>
+      <div class="footer__credit">Created by <strong>lessartrook</strong></div>
+    </footer>
+
+  </div> <!-- End Left Panel -->
+
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <!-- RIGHT PANEL: Route Map & History Feed                                   -->
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <div class="layout-panel layout-panel--right">
+    
+    <!-- Mini-Map Container -->
+    <div class="map-wrapper card card--primary" aria-label="Route Map">
+      <div id="map-container"></div>
+    </div>
+
+    <!-- Movement History Feed -->
+    <section class="history-section card card--primary" aria-label="Movement History">
+      <div class="history-header">
+        <h2 class="history-header__title">Today's Route</h2>
+        <span class="history-header__badge" id="history-count">0 entries</span>
       </div>
-      <div class="coords-display__meta">
-        <span class="coords-display__time">Last update: <strong id="coord-time">—</strong></span>
-      </div>
-    </div>
+      <ul class="history-feed" id="history-feed" role="list">
+        <li class="history-empty" id="history-empty-msg">No movement recorded yet.</li>
+      </ul>
+    </section>
 
-    <a class="btn-maps hidden" id="btn-open-maps" href="#" target="_blank"
-       title="Open this location in Google Maps">
-      <span>🌍</span> Open in Google Maps
-    </a>
-  </section>
+  </div> <!-- End Right Panel -->
 
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- ROUTE STATS BAR                                                         -->
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <div class="route-stats hidden" id="route-stats" aria-label="Route Statistics">
-    <div class="route-stats__item">
-      <span class="route-stats__value" id="stat-stops">0</span>
-      <span class="route-stats__label">stops</span>
-    </div>
-    <div class="route-stats__divider"></div>
-    <div class="route-stats__item">
-      <span class="route-stats__value" id="stat-distance">0 m</span>
-      <span class="route-stats__label">distance today</span>
-    </div>
-    <div class="route-stats__divider"></div>
-    <div class="route-stats__item">
-      <span class="route-stats__value" id="stat-duration">—</span>
-      <span class="route-stats__label">tracking since</span>
-    </div>
-  </div>
+</div> <!-- End Layout Grid -->
 
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- MOVEMENT HISTORY FEED                                                   -->
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <section class="history-section" aria-label="Movement History">
-    <div class="history-header">
-      <h2 class="history-header__title">Today's Route</h2>
-      <span class="history-header__badge" id="history-count">0 entries</span>
-    </div>
+<!-- Scripts -->
+<script src="leaflet.js"></script>
+<script src="map.js"></script>
+<script src="popup.js"></script>
 
-    <ul class="history-feed" id="history-feed" role="list">
-      <!-- Entries are injected by popup.js -->
-      <li class="history-empty" id="history-empty-msg">No movement recorded yet.</li>
-    </ul>
-  </section>
-
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- CONTROLS                                                                -->
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <div class="controls" role="toolbar" aria-label="Extension Controls">
-
-    <label class="toggle" id="toggle-voice" title="Toggle voice announcements">
-      <input type="checkbox" id="voice-checkbox" checked>
-      <span class="toggle__track">
-        <span class="toggle__thumb"></span>
-      </span>
-      <span class="toggle__label">🔊 Voice</span>
-    </label>
-
-    <label class="toggle" id="toggle-notif" title="Toggle desktop notifications">
-      <input type="checkbox" id="notif-checkbox" checked>
-      <span class="toggle__track">
-        <span class="toggle__thumb"></span>
-      </span>
-      <span class="toggle__label">🔔 Notify</span>
-    </label>
-
-    <button class="btn-clear" id="btn-clear" title="Clear today's route history"
-            aria-label="Clear route history">
-      🗑 Clear
-    </button>
-
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <!-- FOOTER                                                                  -->
-  <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  <footer class="footer">
-    <span id="footer-status">Waiting for Google Maps tab…</span>
-    <span class="footer__sep">·</span>
-    <span id="footer-last-update">—</span>
-  </footer>
-
-  <script src="popup.js"></script>
 </body>
 </html>

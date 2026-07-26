@@ -184,10 +184,11 @@ async function checkDailyReset() {
  * @param {string}  lat
  * @param {string}  lng
  * @param {number}  timestamp
- * @param {boolean} isSeed - If true, skips the distance filter (first entry).
+ * @param {boolean} isSeed  - If true, skips the distance filter (first entry).
+ * @param {object}  [meta]  - Optional metadata from the DOM: { battery, lastUpdate, address }.
  * @returns {Promise<RouteEntry|null>} The appended entry, or null if filtered out.
  */
-async function appendRouteEntry(lat, lng, timestamp, isSeed = false) {
+async function appendRouteEntry(lat, lng, timestamp, isSeed = false, meta = {}) {
   const latNum = parseFloat(lat);
   const lngNum = parseFloat(lng);
 
@@ -218,6 +219,10 @@ async function appendRouteEntry(lat, lng, timestamp, isSeed = false) {
     timestamp:        timestamp,
     distanceFromPrev: parseFloat(distanceFromPrev.toFixed(1)),
     sessionDate:      todayDateString(),
+    // Metadata scraped from the Maps DOM by harvester.js
+    battery:          meta.battery    ?? null,   // integer 0–100 or null
+    lastUpdate:       meta.lastUpdate ?? null,   // "X min ago" string or null
+    address:          meta.address    ?? null,   // road/place string or null
   };
 
   // ── Cap history at MAX_HISTORY_ENTRIES ────────────────────────────────────
@@ -228,7 +233,9 @@ async function appendRouteEntry(lat, lng, timestamp, isSeed = false) {
 
   console.log(
     `[Background] Route entry #${updatedHistory.length} stored:`,
-    `${formatCoords(lat, lng)} (+${distanceFromPrev.toFixed(0)}m)`
+    `${formatCoords(lat, lng)} (+${distanceFromPrev.toFixed(0)}m)`,
+    entry.address ?? '(no address)',
+    entry.battery != null ? `🔋${entry.battery}%` : ''
   );
 
   return entry;
@@ -300,14 +307,15 @@ async function triggerVoiceAlert(lat, lng) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * Creates a native desktop notification for a new coordinate.
+ * Creates and displays a native desktop notification for a new coordinate.
  *
  * @param {string} lat
  * @param {string} lng
  * @param {number} timestamp
+ * @param {object} [meta] - { battery, lastUpdate, address } from harvester.
  * @returns {Promise<void>}
  */
-async function dispatchNotification(lat, lng, timestamp) {
+async function dispatchNotification(lat, lng, timestamp, meta = {}) {
   const { [STORAGE_KEY_NOTIF_PREF]: notifPref } =
     await chrome.storage.local.get(STORAGE_KEY_NOTIF_PREF);
 
@@ -319,14 +327,27 @@ async function dispatchNotification(lat, lng, timestamp) {
   const mapsURL       = buildMapsURL(lat, lng);
   const timeStr       = new Date(timestamp).toLocaleTimeString();
 
+  // Build a rich context line from available metadata.
+  const contextParts = [];
+  if (meta.lastUpdate) contextParts.push(`Updated ${meta.lastUpdate}`);
+  if (meta.battery != null) contextParts.push(`🔋 ${meta.battery}%`);
+  const contextMessage = contextParts.length
+    ? contextParts.join('  ·  ')
+    : `Detected at ${timeStr}`;
+
+  // Use address as the main message if available, otherwise fall back to coords.
+  const mainMessage = meta.address
+    ? `${coordsDisplay}\n${meta.address}`
+    : coordsDisplay;
+
   activeNotifications.set(notifId, mapsURL);
 
   chrome.notifications.create(notifId, {
     type:            'basic',
     iconUrl:         NOTIFICATION_ICON_URL,
     title:           '📍 Location Update Detected',
-    message:         coordsDisplay,
-    contextMessage:  `Detected at ${timeStr}`,
+    message:         mainMessage,
+    contextMessage,
     priority:        2,
     requireInteraction: false,
   }, (createdId) => {
@@ -365,13 +386,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // ── From harvester.js: first-ever coordinate read ──────────────────────
       case 'COORD_SEED': {
-        const { lat, lng, timestamp } = message;
+        const { lat, lng, timestamp, meta = {} } = message;
         if (!lat || !lng) break;
 
-        // Store the seed entry (skips distance filter).
-        const entry = await appendRouteEntry(lat, lng, timestamp, true);
+        // Store the seed entry (skips distance filter), preserving meta.
+        const entry = await appendRouteEntry(lat, lng, timestamp, true, meta);
         if (entry) {
-          // Notify the popup if it's open.
           chrome.runtime.sendMessage({ type: 'HISTORY_UPDATE', entry }).catch(() => {});
         }
         sendResponse({ status: 'SEEDED' });
@@ -380,32 +400,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // ── From harvester.js: position changed ───────────────────────────────
       case 'COORDINATE_CHANGE': {
-        const { lat, lng, timestamp } = message;
+        const { lat, lng, timestamp, meta = {} } = message;
         if (!lat || !lng || isNaN(parseFloat(lat)) || isNaN(parseFloat(lng))) {
           sendResponse({ status: 'INVALID' });
           break;
         }
 
-        // Append to route (applies Haversine filter).
-        const entry = await appendRouteEntry(lat, lng, timestamp, false);
+        // Append to route (applies Haversine filter), passing meta along.
+        const entry = await appendRouteEntry(lat, lng, timestamp, false, meta);
 
         if (!entry) {
-          // Filtered out — too close to previous point.
           sendResponse({ status: 'FILTERED' });
           break;
         }
 
         // Parallel: desktop notification + voice alert.
         await Promise.allSettled([
-          dispatchNotification(lat, lng, timestamp),
+          dispatchNotification(lat, lng, timestamp, meta),
           triggerVoiceAlert(lat, lng),
         ]);
 
-        // Notify popup if open.
+        // Notify popup if open — include full entry (with meta).
         chrome.runtime.sendMessage({
           type:  'HISTORY_UPDATE',
           entry,
-        }).catch(() => {}); // Popup may be closed — non-fatal.
+        }).catch(() => {});
 
         sendResponse({ status: 'OK' });
         break;
@@ -414,17 +433,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // ── From popup.js: request current state ──────────────────────────────
       case 'GET_STATE': {
         const { history } = await loadStorage();
-        const { [STORAGE_KEY_VOICE_PREF]: voicePref, [STORAGE_KEY_NOTIF_PREF]: notifPref } =
-          await chrome.storage.local.get([STORAGE_KEY_VOICE_PREF, STORAGE_KEY_NOTIF_PREF]);
+        const stored = await chrome.storage.local.get([
+          STORAGE_KEY_VOICE_PREF,
+          STORAGE_KEY_NOTIF_PREF,
+          'latestMeta',
+        ]);
 
         sendResponse({
-          status:    'OK',
+          status:     'OK',
           history,
-          voicePref: voicePref  ?? { enabled: true,  voiceName: null },
-          notifPref: notifPref  ?? { enabled: true },
+          voicePref:  stored[STORAGE_KEY_VOICE_PREF] ?? { enabled: true, voiceName: null },
+          notifPref:  stored[STORAGE_KEY_NOTIF_PREF] ?? { enabled: true },
+          latestMeta: stored['latestMeta']           ?? null,
         });
         break;
       }
+
 
       // ── From popup.js: clear all history ─────────────────────────────────
       case 'CLEAR_HISTORY': {
@@ -454,8 +478,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         break;
       }
 
+      // ── From harvester.js: metadata refreshed (no coord change) ──────────
+      case 'META_UPDATE': {
+        const { meta = {}, timestamp } = message;
+
+        // Persist latest meta so popup can read it on next GET_STATE.
+        await chrome.storage.local.set({ latestMeta: { ...meta, timestamp } });
+
+        // Forward to popup if it's open — non-fatal if closed.
+        chrome.runtime.sendMessage({
+          type: 'META_REFRESHED',
+          meta,
+          timestamp,
+        }).catch(() => {});
+
+        sendResponse({ status: 'OK' });
+        break;
+      }
+
       default:
         console.warn('[Background] Unknown message type:', message.type);
+
     }
   })();
 
@@ -478,3 +521,42 @@ self.addEventListener('activate', async () => {
   // Pre-create the offscreen document so first voice alert is instant.
   await ensureOffscreenDocument();
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Action Button Click (Floating Window Mode)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+let popupWindowId = null;
+
+chrome.action.onClicked.addListener(async () => {
+  // If the window is already open, just focus it
+  if (popupWindowId !== null) {
+    try {
+      await chrome.windows.update(popupWindowId, { focused: true });
+      return;
+    } catch (e) {
+      // Window was closed by user, proceed to recreate it
+      popupWindowId = null;
+    }
+  }
+
+  // Create a new floating mini-window
+  const popupUrl = chrome.runtime.getURL('popup/popup.html');
+  const win = await chrome.windows.create({
+    url: popupUrl,
+    type: 'popup',
+    width: 800,
+    height: 680,
+    focused: true,
+  });
+
+  popupWindowId = win.id;
+});
+
+// Clear the tracked window ID if the user closes it
+chrome.windows.onRemoved.addListener((windowId) => {
+  if (windowId === popupWindowId) {
+    popupWindowId = null;
+  }
+});
+
